@@ -492,61 +492,91 @@ def main() -> None:
             default=["CANDIDATE"],
         )
 
-        refresh_btn = st.button("Clear Cache & Rerun", type="primary")
+        run_btn = st.button("Run Screener & Backtest", type="primary", use_container_width=True)
+        refresh_btn = st.button("Clear Cache & Reset", use_container_width=True)
+
+    if refresh_btn:
+        st.cache_data.clear()
+        st.session_state.pop("analysis_run", None)
+        st.rerun()
 
     if not ticker_a or not ticker_b:
-        st.info("Enter both **Leg A** and **Leg B** tickers in the sidebar.")
+        st.info("Enter both **Leg A** and **Leg B** tickers in the sidebar, then click **Run Screener & Backtest**.")
         return
 
     if ticker_a == ticker_b:
         st.warning("Leg A and Leg B must be two different tickers.")
         return
 
-    pair = (ticker_a, ticker_b)
-    pairs = [pair]
-    st.caption(f"Active pair: **{ticker_a}/{ticker_b}**")
+    if run_btn:
+        pair = (ticker_a, ticker_b)
+        pairs = [pair]
+        tickers = (ticker_a, ticker_b)
 
-    if refresh_btn:
-        st.cache_data.clear()
+        with st.spinner(f"Downloading price history for {ticker_a}/{ticker_b}..."):
+            closes = download_closes(tickers, period=period)
 
-    tickers = (ticker_a, ticker_b)
-    with st.spinner(f"Downloading price history for {ticker_a}/{ticker_b}..."):
-        closes = download_closes(tickers, period=period)
+        if closes.empty:
+            st.session_state["analysis_run"] = {
+                "error": "No price data returned from yfinance.",
+                "pair_label": f"{ticker_a}/{ticker_b}",
+            }
+        else:
+            missing = [t for t in tickers if t not in closes.columns]
+            if missing:
+                st.session_state["analysis_run"] = {
+                    "error": f"Missing data for ticker(s): {', '.join(missing)}",
+                    "pair_label": f"{ticker_a}/{ticker_b}",
+                }
+            else:
+                screener = screen_pairs(
+                    closes=closes,
+                    pairs=pairs,
+                    hedge_window=hedge_window,
+                    adf_window=adf_window,
+                    step=step,
+                    autolag=autolag,
+                    maxlag=int(maxlag),
+                    alpha=alpha,
+                    min_beta=float(min_beta),
+                )
+                bt_results, bt_curves = backtest_screened_pairs(
+                    screener_df=screener,
+                    closes=closes,
+                    target_verdicts=tuple(target_verdicts),
+                    fallback_pairs=[pair],
+                    hedge_window=hedge_window,
+                    z_window=z_window,
+                    entry_z=entry_z,
+                    exit_z=exit_z,
+                    stop_z=stop_z,
+                    min_beta=float(min_beta),
+                    cost_bps_per_leg=cost_bps_per_leg,
+                )
+                st.session_state["analysis_run"] = {
+                    "error": None,
+                    "pair_label": f"{ticker_a}/{ticker_b}",
+                    "screener": screener,
+                    "bt_results": bt_results,
+                    "bt_curves": bt_curves,
+                }
 
-    if closes.empty:
-        st.error("No price data returned from yfinance.")
+    run_state = st.session_state.get("analysis_run")
+    if not run_state:
+        st.info(
+            f"Configured pair: **{ticker_a}/{ticker_b}**. "
+            "Adjust parameters in the sidebar and click **Run Screener & Backtest** to load data."
+        )
         return
 
-    missing = [t for t in tickers if t not in closes.columns]
-    if missing:
-        st.error(f"Missing data for ticker(s): {', '.join(missing)}")
+    st.caption(f"Last run pair: **{run_state['pair_label']}**")
+    if run_state.get("error"):
+        st.error(run_state["error"])
         return
 
-    screener = screen_pairs(
-        closes=closes,
-        pairs=pairs,
-        hedge_window=hedge_window,
-        adf_window=adf_window,
-        step=step,
-        autolag=autolag,
-        maxlag=int(maxlag),
-        alpha=alpha,
-        min_beta=float(min_beta),
-    )
-
-    bt_results, bt_curves = backtest_screened_pairs(
-        screener_df=screener,
-        closes=closes,
-        target_verdicts=tuple(target_verdicts),
-        fallback_pairs=[pair],
-        hedge_window=hedge_window,
-        z_window=z_window,
-        entry_z=entry_z,
-        exit_z=exit_z,
-        stop_z=stop_z,
-        min_beta=float(min_beta),
-        cost_bps_per_leg=cost_bps_per_leg,
-    )
+    screener = run_state["screener"]
+    bt_results = run_state["bt_results"]
+    bt_curves = run_state["bt_curves"]
 
     st.subheader("Screener Summary")
     if screener.empty:
