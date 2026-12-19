@@ -1,1 +1,1 @@
-# Pairs_Mean_Reversion_Screener
+# pairs_mean_reversion_screener
