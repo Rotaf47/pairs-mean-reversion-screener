@@ -459,9 +459,36 @@ def backtest_screened_pairs(
     return results, curves
 
 
+def render_how_it_works() -> None:
+    with st.expander("How this app works", expanded=False):
+        st.markdown(
+            """
+            This app screens a two-leg equity pair (defaulting to **KO/PEP**) for mean reversion and
+            backtests a rolling z-score pairs strategy using adjusted closing prices from `yfinance`.
+
+            1. **Rolling Hedge Ratio & Spread (`compute_rolling_hedge_spread`)**
+               - Converts both legs to log prices and runs a rolling OLS regression over `hedge_window` days.
+               - Shifts `beta` and `intercept` by 1 bar (`lag_beta=True`) to avoid look-ahead bias, then computes the spread: `log_a - (intercept + beta * log_b)`.
+
+            2. **Stationarity & Scoring (`screen_pairs`, `rolling_adf`, `estimate_half_life`)**
+               - Runs Augmented Dickey-Fuller (ADF) tests on rolling spread windows (`adf_window`, stepped by `step`) to measure what `%` of windows reject a unit root at `alpha`.
+               - Fits an AR(1)-style delta regression to estimate mean-reversion speed (`phi`) and **half-life** (`-ln(2) / phi`).
+               - Combines stationarity %, half-life, and hedge-beta stability into a `score` and assigns a verdict: **CANDIDATE**, **WATCHLIST**, or **PASS**.
+
+            3. **Z-Score Backtest (`backtest_pair_zscore`)**
+               - Computes a rolling z-score of the spread over `z_window` days.
+               - Enters short-spread (`-1`) at `>= entry_z` or long-spread (`+1`) at `<= -entry_z`, sizes legs inversely by `1 + |beta|`, and exits on mean reversion (`exit_z`) or stop-loss (`stop_z`).
+               - Applies a 1-bar position lag, deducts per-leg transaction costs (`cost_bps_per_leg`) on turnover, and reports total/annualized return, Sharpe ratio, max drawdown, win rate, and a CSV curve download.
+
+            *Note: Nothing is fetched or shown until you click **Run Screener & Backtest**; results stay in `session_state` across tab switches and CSV downloads.*
+            """
+        )
+
+
 def main() -> None:
     st.set_page_config(page_title="Pairs Screener & Backtest", layout="wide")
     st.title("Pairs Screener & Z-Score Backtest")
+    render_how_it_works()
 
     with st.sidebar:
         st.header("Pair Selection")
