@@ -460,10 +460,15 @@ def backtest_screened_pairs(
 
 
 def main() -> None:
-    st.set_page_config(page_title="KO/PEP Pairs Screener & Backtest", layout="wide")
-    st.title("KO/PEP Pairs Screener & Z-Score Backtest")
+    st.set_page_config(page_title="Pairs Screener & Backtest", layout="wide")
+    st.title("Pairs Screener & Z-Score Backtest")
 
     with st.sidebar:
+        st.header("Pair Selection")
+        col_a, col_b = st.columns(2)
+        ticker_a = col_a.text_input("Leg A", value="KO").strip().upper()
+        ticker_b = col_b.text_input("Leg B", value="PEP").strip().upper()
+
         st.header("Data & Screening")
         period = st.selectbox("Lookback Period", ["1y", "2y", "3y", "5y", "10y"], index=1)
         hedge_window = st.slider("Hedge Window (days)", 30, 252, 120, step=5)
@@ -489,20 +494,37 @@ def main() -> None:
 
         refresh_btn = st.button("Clear Cache & Rerun", type="primary")
 
+    if not ticker_a or not ticker_b:
+        st.info("Enter both **Leg A** and **Leg B** tickers in the sidebar.")
+        return
+
+    if ticker_a == ticker_b:
+        st.warning("Leg A and Leg B must be two different tickers.")
+        return
+
+    pair = (ticker_a, ticker_b)
+    pairs = [pair]
+    st.caption(f"Active pair: **{ticker_a}/{ticker_b}**")
+
     if refresh_btn:
         st.cache_data.clear()
 
-    tickers = tuple(t for pair in DEFAULT_PAIRS for t in pair)
-    with st.spinner("Downloading price history..."):
+    tickers = (ticker_a, ticker_b)
+    with st.spinner(f"Downloading price history for {ticker_a}/{ticker_b}..."):
         closes = download_closes(tickers, period=period)
 
     if closes.empty:
         st.error("No price data returned from yfinance.")
         return
 
+    missing = [t for t in tickers if t not in closes.columns]
+    if missing:
+        st.error(f"Missing data for ticker(s): {', '.join(missing)}")
+        return
+
     screener = screen_pairs(
         closes=closes,
-        pairs=DEFAULT_PAIRS,
+        pairs=pairs,
         hedge_window=hedge_window,
         adf_window=adf_window,
         step=step,
@@ -516,7 +538,7 @@ def main() -> None:
         screener_df=screener,
         closes=closes,
         target_verdicts=tuple(target_verdicts),
-        fallback_pairs=[("KO", "PEP")],
+        fallback_pairs=[pair],
         hedge_window=hedge_window,
         z_window=z_window,
         entry_z=entry_z,
